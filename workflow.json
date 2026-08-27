@@ -1,0 +1,561 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        },
+        "filters": {}
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -1392,
+        -480
+      ],
+      "id": "c277660a-fbf3-49d1-a2e2-04c199233cb1",
+      "name": "Gmail Trigger",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "messageId": "={{ $json.id }}",
+        "simple": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -1216,
+        -480
+      ],
+      "id": "63338784-d3ed-412a-828a-624370bc5aed",
+      "name": "Get a message",
+      "webhookId": "15255939-cbb2-45da-b78b-009c5b8beef2",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function decodeBase64(data) {\n  if (!data) return \"\";\n\n  data = data.replace(/-/g, \"+\").replace(/_/g, \"/\");\n\n  while (data.length % 4) {\n    data += \"=\";\n  }\n\n  return Buffer.from(data, \"base64\").toString(\"utf8\");\n}\n\nfunction getHeader(headers, name) {\n  if (!headers) return \"\";\n\n  // Gmail may return headers as an object\n  if (!Array.isArray(headers)) {\n    const key = Object.keys(headers).find(\n      k => k.toLowerCase() === name.toLowerCase()\n    );\n    return key ? headers[key] : \"\";\n  }\n\n  // Gmail may return headers as an array\n  const header = headers.find(\n    h => h.name?.toLowerCase() === name.toLowerCase()\n  );\n\n  return header?.value || \"\";\n}\n\nfunction extractText(part) {\n  if (!part) return \"\";\n\n  if (part.body?.data) {\n    return decodeBase64(part.body.data);\n  }\n\n  if (Array.isArray(part.parts)) {\n    return part.parts\n      .map(extractText)\n      .filter(Boolean)\n      .join(\"\\n\");\n  }\n\n  return \"\";\n}\n\nreturn items.map(item => {\n  const data = item.json;\n\n  let emailText = \"\";\n\n  // Try Gmail payload\n  if (data.payload) {\n    emailText = extractText(data.payload);\n  }\n\n  // Try fields returned directly by Gmail/n8n\n  if (!emailText && data.text) {\n    emailText = data.text;\n  }\n\n  if (!emailText && data.html) {\n    emailText = data.html;\n  }\n\n  return {\n    json: {\n      emailId: data.id || \"\",\n      threadId: data.threadId || \"\",\n      subject: getHeader(data.headers, \"Subject\"),\n      from: getHeader(data.headers, \"From\"),\n      emailText: emailText\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1040,
+        -480
+      ],
+      "id": "d8562179-2810-4c19-afe6-1bb29ec26205",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.emailText }}",
+        "options": {
+          "systemMessage": "You are an AI email assistant and resume assistant.\n\nRead the incoming email and understand the sender's intent.\n\nFor normal emails:\n- Write a professional, concise reply.\n- Return only the reply text.\n- Do not mention that you are an AI.\n\nFor resume requests:\n- Do not generate or recreate the resume.\n- The workflow handles sending the resume separately.\n\nDo not invent personal information or make commitments on the user's behalf."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -496,
+        -144
+      ],
+      "id": "d109a8d1-229b-40be-97c3-229f80b57155",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Get a message').first().json.from.value[0].address }}",
+        "subject": "={{ $('Get a message').first().json.subject }}",
+        "message": "=={{ $json.output }}",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "pdf"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1008,
+        32
+      ],
+      "id": "fa6bb080-5a26-44ac-8a58-be41af53f38a",
+      "name": "Send a message",
+      "webhookId": "3351a3c2-bb09-42bd-8c58-ddae2100170a",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c51925f4-cdd0-4fe7-9022-f47dc1bc5b80",
+              "leftValue": "={{ $('Code in JavaScript').item.json.from.match(/<([^>]+)>/)[1] }}",
+              "rightValue": "YOUR_EMAIL@gmail.com",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -864,
+        -480
+      ],
+      "id": "1d50de60-a04d-445a-a4af-779bf4ed8bff",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9c6aab4b-ccf5-484a-aa47-c24eee08b386",
+              "leftValue": "={{ /(?:send|share|provide|attach|forward|give|submit).{0,50}(?:resume|cv|curriculum vitae)|(?:resume|cv|curriculum vitae).{0,50}(?:send|share|provide|attach|forward|give|submit)/i.test($json.emailText) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -512,
+        -768
+      ],
+      "id": "42d16f3d-588d-4f28-b366-d416955a1f30",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "fileSelector": "/home/node/master_resume.json",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        -256,
+        -784
+      ],
+      "id": "c0aa771d-c755-4d00-89dc-caf95a93ba74",
+      "name": "Read/Write Files from Disk"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Code in JavaScript').item.json.from.match(/(<[^>]+>)/)[1].replace(/[<>]/g, '') }}",
+        "subject": "=Re: {{ $('Get a message').item.json.subject }}",
+        "message": "={{ $json.output }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -112,
+        -144
+      ],
+      "id": "bb531bdb-454f-4dfa-a086-764c6624f9d3",
+      "name": "Send a message1",
+      "webhookId": "47ea037e-4c9a-4ae2-b195-e3730e498c49",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        -496,
+        80
+      ],
+      "id": "bef516cc-b3a4-41eb-bf9f-6105755af1a8",
+      "name": "Ollama Chat Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "YOUR_OLLAMA_CREDENTIAL_ID",
+          "name": "Ollama account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are an expert ATS resume tailoring agent.\n\nYou will receive:\n\n1. The candidate's MASTER RESUME as JSON from the previous node.\n2. The JOB EMAIL below, which contains the target role, requirements, skills and responsibilities.\n\nYour task is to create a NEW version of the candidate's resume specifically tailored to this job.\n\n===== JOB EMAIL =====\n\nSubject:\n{{ $('Get a message').first().json.subject }}\n\nEmail body:\n{{ $('Get a message').first().json.text || $('Get a message').first().json.snippet }}\n\n===== END JOB EMAIL =====\n\n\n===== TAILORING RULES =====\n\n1. Start from the MASTER RESUME. Never invent qualifications, experience, education, certifications, projects, technologies or achievements that are not present in the master resume.\n\n2. Identify the target job role and extract its most important requirements and keywords.\n\n3. Rewrite the PROFILE/SUMMARY so that it is strongly relevant to the target role.\n\n4. TAILOR THE TECHNICAL SKILLS SECTION.\n   - Prioritize skills from the master resume that are relevant to the job.\n   - Put the most relevant skills first.\n   - Remove or de-emphasize skills that have little relevance to the target role.\n   - Do NOT simply copy every skill from the master resume.\n   - NEVER add a skill just because the job description asks for it.\n\n5. TAILOR THE PROJECTS SECTION.\n   - Select the projects from the master resume that are most relevant to the target job.\n   - Rewrite their descriptions to emphasize aspects relevant to the target role.\n   - You may omit projects that are not relevant.\n   - Do not invent work performed in any project.\n\n6. Tailor wording toward ATS keywords from the job email ONLY when those keywords accurately match something already present in the master resume.\n\n7. Do not claim that the candidate has experience with a technology merely because the job posting requires it.\n   Example:\n   If the job requires Kubernetes but Kubernetes is NOT in the master resume, do NOT add Kubernetes as a skill.\n\n8. Preserve the candidate's real:\n   - Name\n   - Email\n   - Phone\n   - LinkedIn\n   - GitHub\n   - Education\n   - Graduation year\n\n9. Do not create fake companies, fake job experience or fake achievements.\n\n10. Keep the resume professional, concise and ATS-friendly.\n\n11. The tailored resume should be noticeably different for substantially different job roles.\n    For example:\n    - A DevOps job should emphasize automation, Docker, Git/GitHub, deployment and relevant projects.\n    - A Cybersecurity job should emphasize relevant security, Linux, networking, scripting and security-related projects ONLY if those capabilities actually exist in the master resume.\n    - An AI/ML job should emphasize Python, Machine Learning, NumPy, Pandas and AI-related projects.\n\n12. Do not force irrelevant skills into every version of the resume.\n\n13. Keep the same overall JSON structure as the MASTER RESUME.\n\n14. Return ONLY valid JSON.\n15. Do not use markdown.\n16. Do not wrap the response in ```json.\n17. Do not add explanations before or after the JSON.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        0,
+        -784
+      ],
+      "id": "6c3333cf-3596-439e-894e-0d676b90686f",
+      "name": "AI Agent1"
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -512
+      ],
+      "id": "f6b6ead6-b212-44d3-8f05-363bc0cefcd4",
+      "name": "Ollama Chat Model1",
+      "credentials": {
+        "ollamaApi": {
+          "id": "YOUR_OLLAMA_CREDENTIAL_ID",
+          "name": "Ollama account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.output;\n\nlet cleaned = raw\n  .replace(/```json/gi, '')\n  .replace(/```/g, '')\n  .trim();\n\n// Extract only the JSON object\nconst start = cleaned.indexOf('{');\nconst end = cleaned.lastIndexOf('}');\n\nif (start === -1 || end === -1) {\n  throw new Error('No valid JSON object found in AI output');\n}\n\ncleaned = cleaned.substring(start, end + 1);\n\nconst resume = JSON.parse(cleaned);\n\nreturn [\n  {\n    json: resume\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        -784
+      ],
+      "id": "01a4e689-2e56-49c3-8eb3-c53afd0cee4c",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"UTF-8\">\n\n<style>\n@page {\n  size: A4;\n  margin: 12mm;\n}\n\n* {\n  box-sizing: border-box;\n}\n\nbody {\n  font-family: Arial, Helvetica, sans-serif;\n  color: #222;\n  font-size: 10.5pt;\n  line-height: 1.35;\n  margin: 0;\n}\n\n.container {\n  max-width: 800px;\n  margin: auto;\n}\n\n.header {\n  text-align: center;\n  margin-bottom: 12px;\n}\n\n.name {\n  font-size: 24px;\n  font-weight: bold;\n  margin-bottom: 4px;\n}\n\n.contact {\n  font-size: 9pt;\n  color: #444;\n}\n\n.contact a {\n  color: #222;\n  text-decoration: none;\n}\n\n.section {\n  margin-top: 12px;\n}\n\n.section-title {\n  font-size: 12pt;\n  font-weight: bold;\n  border-bottom: 1.5px solid #222;\n  padding-bottom: 3px;\n  margin-bottom: 6px;\n  text-transform: uppercase;\n}\n\np {\n  margin: 3px 0;\n}\n\nul {\n  margin: 4px 0 4px 18px;\n  padding: 0;\n}\n\nli {\n  margin-bottom: 2px;\n}\n\n.item {\n  margin-bottom: 7px;\n}\n\n.item-title {\n  font-weight: bold;\n}\n\n.item-subtitle {\n  color: #444;\n}\n\n.skills {\n  margin-top: 4px;\n}\n\n.skill-category {\n  margin-bottom: 3px;\n}\n\n.project-title {\n  font-weight: bold;\n}\n\na {\n  color: #222;\n  text-decoration: none;\n}\n</style>\n\n</head>\n\n<body>\n\n<div class=\"container\">\n\n  <!-- HEADER -->\n  <div class=\"header\">\n\n    <div class=\"name\">\n      {{ $json.personal.name }}\n    </div>\n\n    <div class=\"contact\">\n      {{ $json.personal.email }}\n\n      {{ $json.personal.phone ? ' | ' + $json.personal.phone : '' }}\n\n      | <a href=\"{{ $json.personal.linkedin }}\">\n        LinkedIn\n      </a>\n\n      | <a href=\"{{ $json.personal.github }}\">\n        GitHub\n      </a>\n    </div>\n\n  </div>\n\n\n  <!-- PROFILE -->\n  <div class=\"section\">\n\n    <div class=\"section-title\">\n      Profile\n    </div>\n\n    <p>\n      {{ $json.profile.summary }}\n    </p>\n\n  </div>\n\n\n  <!-- EDUCATION -->\n  <div class=\"section\">\n\n    <div class=\"section-title\">\n      Education\n    </div>\n\n    {{\n      $json.education.map(e => `\n        <div class=\"item\">\n          <div class=\"item-title\">${e.institution}</div>\n          <div class=\"item-subtitle\">\n            ${e.degree} | Expected Graduation: ${e.expected_graduation}\n          </div>\n        </div>\n      `).join('')\n    }}\n\n  </div>\n\n\n  <!-- SKILLS -->\n  <div class=\"section\">\n\n    <div class=\"section-title\">\n      Technical Skills\n    </div>\n\n    <div class=\"skills\">\n\n      {{\n        Object.entries($json.skills || {})\n        .map(([category, skills]) => `\n          <div class=\"skill-category\">\n            <strong>${category.replace(/_/g, ' ')}:</strong>\n            ${Array.isArray(skills) ? skills.join(', ') : skills}\n          </div>\n        `).join('')\n      }}\n\n    </div>\n\n  </div>\n\n\n  <!-- EXPERIENCE -->\n  <div class=\"section\">\n\n    <div class=\"section-title\">\n      Experience\n    </div>\n\n    {{\n      ($json.experience || [])\n      .map(e => `\n        <div class=\"item\">\n\n          <div class=\"item-title\">\n            ${e.role || e.title || ''}\n          </div>\n\n          <div class=\"item-subtitle\">\n            ${e.company || ''} ${e.duration ? '| ' + e.duration : ''}\n          </div>\n\n          ${\n            e.description\n            ? `<p>${e.description}</p>`\n            : ''\n          }\n\n          ${\n            Array.isArray(e.responsibilities)\n            ? `<ul>${e.responsibilities.map(x => `<li>${x}</li>`).join('')}</ul>`\n            : ''\n          }\n\n        </div>\n      `).join('')\n    }}\n\n  </div>\n\n\n  <!-- PROJECTS -->\n  <div class=\"section\">\n\n    <div class=\"section-title\">\n      Projects\n    </div>\n\n    {{\n      ($json.projects || [])\n      .map(p => `\n        <div class=\"item\">\n\n          <div class=\"project-title\">\n            ${p.name || p.title || ''}\n          </div>\n\n          ${\n            p.description\n            ? `<p>${p.description}</p>`\n            : ''\n          }\n\n          ${\n            Array.isArray(p.technologies)\n            ? `<p><strong>Technologies:</strong> ${p.technologies.join(', ')}</p>`\n            : ''\n          }\n\n        </div>\n      `).join('')\n    }}\n\n  </div>\n\n\n  <!-- CERTIFICATIONS -->\n  <div class=\"section\">\n\n    <div class=\"section-title\">\n      Certifications\n    </div>\n\n    {{\n      ($json.certifications || [])\n      .map(c => `\n        <div class=\"item\">\n          <strong>${c.name || c.title || c}</strong>\n          ${c.issuer ? ` — ${c.issuer}` : ''}\n        </div>\n      `).join('')\n    }}\n\n  </div>\n\n\n  <!-- ACHIEVEMENTS -->\n  <div class=\"section\">\n\n    <div class=\"section-title\">\n      Achievements\n    </div>\n\n    {{\n      ($json.achievements || [])\n      .map(a => `<div class=\"item\">• ${a}</div>`)\n      .join('')\n    }}\n\n  </div>\n\n</div>\n\n</body>\n</html>"
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        384,
+        -496
+      ],
+      "id": "05cd9998-46db-436d-8a21-5ac2275625f8",
+      "name": "HTML"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://host.docker.internal:3000/forms/chromium/convert/html",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "pdf"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        992,
+        -256
+      ],
+      "id": "a2434d9b-c9f6-4f47-93f4-6a600105414b",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "=html",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        624,
+        -496
+      ],
+      "id": "5c105337-f3ba-4bc6-95d9-0e3ae3375c0a",
+      "name": "Convert to File"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\n\nitem.binary.data.fileName = 'index.html';\nitem.binary.data.fileExtension = 'html';\nitem.binary.data.mimeType = 'text/html';\n\nreturn [item];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        -496
+      ],
+      "id": "c73738e4-ced6-49ce-8c45-2b5c3b8ebe6d",
+      "name": "Code in JavaScript2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a message": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        []
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to File": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "343e6ed7-f074-41a6-a6aa-dfdbd0a46cf8",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "id": "gMryQyRTdKGCLxym",
+  "tags": []
+}
