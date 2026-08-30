@@ -1,4 +1,4 @@
-# 🤖 AI Resume Automation
+# 🤖 Resume Morphing
 
 An AI-powered resume automation workflow built with **n8n, Gmail, Ollama, and Qwen 2.5 7B**.
 
